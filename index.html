@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مكتبتي الرقمية - البحث والمجلدات</title>
+    <link rel="manifest" href="manifest.json">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: 'Segoe UI', sans-serif; }
+        .glass-card { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); transition: all 0.3s ease; }
+        .folder-card:hover { transform: scale(1.02); border-color: #3b82f6; cursor: pointer; }
+        .hidden-view { display: none; }
+        .search-input { background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(59, 130, 246, 0.3); }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="main-view">
+        <header class="max-w-4xl mx-auto mb-8">
+            <div class="flex justify-between items-center mb-8">
+                <h1 class="text-3xl font-bold text-blue-400">مكتبتي</h1>
+                <button onclick="toggleModal()" class="bg-blue-600 p-3 rounded-xl font-bold shadow-lg active:scale-95 transition-all">+ إضافة</button>
+            </div>
+            
+            <div class="relative max-w-xl mx-auto mb-10">
+                <input type="text" id="global-search" oninput="handleSearch(this.value)" placeholder="ابحث عن موضوع أو رابط محدد..." 
+                       class="w-full p-4 pr-12 search-input rounded-2xl outline-none focus:border-blue-500 transition-all shadow-xl">
+                <span class="absolute left-4 top-4 opacity-40">🔍</span>
+            </div>
+        </header>
+
+        <main id="main-content-area" class="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-3 gap-6"></main>
+    </div>
+
+    <div id="topics-view" class="hidden-view max-w-4xl mx-auto">
+        <button onclick="showMainView()" class="mb-6 text-blue-400 font-bold flex items-center gap-2"><span>→</span> رجوع للرئيسية</button>
+        <h2 id="current-type-title" class="text-2xl font-bold mb-6 border-r-4 border-blue-500 pr-3"></h2>
+        <div id="topics-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </div>
+
+    <div id="links-view" class="hidden-view max-w-4xl mx-auto">
+        <button onclick="backToTopics()" class="mb-6 text-blue-400 font-bold flex items-center gap-2"><span>→</span> رجوع للمواضيع</button>
+        <h2 id="current-topic-title" class="text-2xl font-bold mb-6 text-blue-300"></h2>
+        <div id="links-container" class="space-y-3"></div>
+    </div>
+
+    <div id="modal" class="hidden fixed inset-0 bg-black/90 flex items-center justify-center p-4 z-50">
+        <div class="glass-card p-6 rounded-2xl w-full max-w-md">
+            <h2 class="text-xl mb-6 font-bold text-center text-blue-400">إضافة مصدر جديد</h2>
+            <input id="link-title" type="text" placeholder="عنوان المحتوى..." class="w-full p-4 mb-4 bg-slate-800 rounded-xl border border-slate-700 outline-none">
+            <input id="link-topic" type="text" placeholder="الموضوع (مثلاً: ورد، برمجة، طبخ)..." class="w-full p-4 mb-4 bg-slate-800 rounded-xl border border-slate-700 outline-none">
+            <input id="link-url" type="url" placeholder="الرابط (URL)..." class="w-full p-4 mb-6 bg-slate-800 rounded-xl border border-slate-700 outline-none">
+            <div class="flex gap-3">
+                <button onclick="addResource()" class="flex-1 bg-blue-600 p-4 rounded-xl font-bold shadow-lg">حفظ</button>
+                <button onclick="toggleModal()" class="flex-1 bg-slate-700 p-4 rounded-xl font-bold">إلغاء</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let myLibrary = JSON.parse(localStorage.getItem('myLibrary')) || [];
+        let currentOpenType = '';
+
+        // --- 1. كود استقبال الروابط من قائمة Share الموبايل ---
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const sharedUrl = params.get('url') || params.get('text');
+            const sharedTitle = params.get('title');
+
+            if (sharedUrl) {
+                toggleModal();
+                document.getElementById('link-url').value = sharedUrl;
+                document.getElementById('link-title').value = sharedTitle || "رابط مشترك جديد";
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        });
+
+        // --- 2. تسجيل الـ Service Worker للعمل أوفلاين ---
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+
+        function toggleModal() { document.getElementById('modal').classList.toggle('hidden'); }
+
+        function addResource() {
+            const title = document.getElementById('link-title').value;
+            const topic = document.getElementById('link-topic').value || "عام";
+            const url = document.getElementById('link-url').value;
+            if (!title || !url) return alert("البيانات ناقصة!");
+            const type = url.includes('youtube.com') || url.includes('youtu.be') ? '🎥 فيديوهات' : '📚 كتب ومقالات';
+            myLibrary.push({ id: Date.now(), title, topic, url, type });
+            saveData();
+            renderMain();
+            toggleModal();
+            ['link-title', 'link-topic', 'link-url'].forEach(id => document.getElementById(id).value = '');
+        }
+
+        function saveData() { localStorage.setItem('myLibrary', JSON.stringify(myLibrary)); }
+
+        function handleSearch(query) {
+            const container = document.getElementById('main-content-area');
+            if (!query) { renderMain(); return; }
+            const filtered = myLibrary.filter(item => 
+                item.title.toLowerCase().includes(query.toLowerCase()) || 
+                item.topic.toLowerCase().includes(query.toLowerCase()) ||
+                item.url.toLowerCase().includes(query.toLowerCase())
+            );
+            container.innerHTML = '';
+            if (filtered.length === 0) {
+                container.innerHTML = '<p class="text-center col-span-full py-10 opacity-50 font-bold italic">لا يوجد نتائج تطابق بحثك..</p>';
+                return;
+            }
+            filtered.forEach(link => {
+                const item = document.createElement('div');
+                item.className = 'glass-card p-4 rounded-xl col-span-full flex justify-between items-center group';
+                item.innerHTML = `
+                    <div class="flex-1 truncate ml-4">
+                        <h4 class="font-bold text-blue-200">${link.title}</h4>
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mt-1">${link.type} • ${link.topic}</p>
+                    </div>
+                    <a href="${link.url}" target="_blank" class="bg-blue-600 px-5 py-2 rounded-lg text-sm font-bold active:scale-90 transition-transform shadow-lg">افتح</a>`;
+                container.appendChild(item);
+            });
+        }
+
+        function renderMain() {
+            const container = document.getElementById('main-content-area');
+            container.innerHTML = '';
+            const types = [...new Set(myLibrary.map(i => i.type))];
+            if (types.length === 0) {
+                container.innerHTML = '<p class="text-center col-span-full opacity-40 py-20 border-2 border-dashed border-slate-800 rounded-3xl">مكتبتك فارغة.. ابدأ بإضافة أول رابط</p>';
+                return;
+            }
+            types.forEach(type => {
+                const count = myLibrary.filter(i => i.type === type).length;
+                const card = document.createElement('div');
+                card.className = 'glass-card folder-card p-8 rounded-3xl text-center shadow-xl';
+                card.onclick = () => showTopics(type);
+                card.innerHTML = `<div class="text-5xl mb-4">${type.split(' ')[0]}</div><h3 class="text-xl font-bold">${type.split(' ')[1]}</h3><p class="text-xs opacity-50 mt-2">${count} مصدر</p>`;
+                container.appendChild(card);
+            });
+        }
+
+        function showTopics(type) {
+            currentOpenType = type;
+            document.getElementById('main-view').classList.add('hidden-view');
+            document.getElementById('topics-view').classList.remove('hidden-view');
+            document.getElementById('current-type-title').innerText = type;
+            const topicsContainer = document.getElementById('topics-container');
+            topicsContainer.innerHTML = '';
+            const topics = [...new Set(myLibrary.filter(i => i.type === type).map(i => i.topic))];
+            topics.forEach(topic => {
+                const count = myLibrary.filter(i => i.topic === topic && i.type === type).length;
+                const card = document.createElement('div');
+                card.className = 'glass-card p-5 rounded-2xl flex justify-between items-center cursor-pointer hover:bg-slate-800 border-r-4 border-blue-500/50';
+                card.onclick = () => showLinks(topic);
+                card.innerHTML = `<div><h4 class="font-bold">${topic}</h4><p class="text-xs opacity-50">${count} عناصر</p></div><span class="text-blue-400">←</span>`;
+                topicsContainer.appendChild(card);
+            });
+        }
+
+        function showLinks(topic) {
+            document.getElementById('topics-view').classList.add('hidden-view');
+            document.getElementById('links-view').classList.remove('hidden-view');
+            document.getElementById('current-topic-title').innerText = topic;
+            const container = document.getElementById('links-container');
+            const links = myLibrary.filter(i => i.topic === topic && i.type === currentOpenType).sort((a,b) => b.id - a.id);
+            container.innerHTML = links.map(link => `
+                <div class="glass-card p-5 rounded-2xl flex justify-between items-center group shadow-md border-r-2 border-slate-700 hover:border-blue-500">
+                    <div class="truncate flex-1 ml-4"><h4 class="font-bold mb-1">${link.title}</h4><p class="text-[10px] text-blue-400 opacity-70 truncate">${link.url}</p></div>
+                    <div class="flex gap-3">
+                        <button onclick="deleteItem(${link.id}, '${topic}')" class="text-red-500/60 hover:text-red-500 transition-colors">🗑</button>
+                        <a href="${link.url}" target="_blank" class="bg-slate-800 p-2 rounded-lg text-xs font-bold hover:bg-blue-600 transition-all">افتح ↗</a>
+                    </div>
+                </div>`).join('');
+        }
+
+        function deleteItem(id, topic) {
+            if(confirm("حذف؟")) {
+                myLibrary = myLibrary.filter(i => i.id !== id);
+                saveData();
+                const remaining = myLibrary.filter(i => i.topic === topic && i.type === currentOpenType);
+                if (remaining.length > 0) showLinks(topic);
+                else backToTopics();
+            }
+        }
+
+        function showMainView() {
+            document.getElementById('topics-view').classList.add('hidden-view');
+            document.getElementById('main-view').classList.remove('hidden-view');
+            document.getElementById('global-search').value = '';
+            renderMain();
+        }
+
+        function backToTopics() {
+            document.getElementById('links-view').classList.add('hidden-view');
+            showTopics(currentOpenType);
+        }
+
+        renderMain();
+    </script>
+</body>
+</html>
